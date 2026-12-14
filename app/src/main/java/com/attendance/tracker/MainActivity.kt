@@ -139,6 +139,7 @@ private fun AttendanceApp(viewModel: AttendanceViewModel = viewModel()) {
                     onSetSemester = viewModel::setSemester,
                     onUpsertSlot = viewModel::upsertSlot,
                     onDeleteSlot = viewModel::deleteSlot,
+                    onImportTimetable = viewModel::importTimetable,
                     onResetAll = viewModel::resetAll
                 )
             }

@@ -6,6 +6,7 @@ import com.attendance.tracker.data.AppData
 import com.attendance.tracker.data.AttendanceRepository
 import com.attendance.tracker.data.AttendanceStatus
 import com.attendance.tracker.data.ExtraSession
+import com.attendance.tracker.data.ImportedTimetable
 import com.attendance.tracker.data.Semester
 import com.attendance.tracker.data.SessionInstance
 import com.attendance.tracker.data.SessionOverride
@@ -166,6 +167,21 @@ class AttendanceViewModel(application: Application) : AndroidViewModel(applicati
             current.copy(
                 extraSessions = current.extraSessions.filterNot { it.id == extraId },
                 records = current.records - key
+            )
+        }
+    }
+
+    fun importTimetable(imported: ImportedTimetable, replaceExisting: Boolean) {
+        update { current ->
+            val nextSemester = imported.semester ?: current.semester
+            val nextSlots = if (replaceExisting) {
+                imported.slots
+            } else {
+                current.slots + imported.slots
+            }
+            current.copy(
+                semester = nextSemester,
+                slots = nextSlots
             )
         }
     }

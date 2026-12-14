@@ -18,11 +18,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CalendarViewWeek
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -51,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.attendance.tracker.data.ImportedTimetable
 import com.attendance.tracker.data.SessionType
 import com.attendance.tracker.data.WeeklySlot
 import com.attendance.tracker.data.formatMinutes
@@ -58,6 +61,7 @@ import com.attendance.tracker.data.parseIsoDateOrNull
 import com.attendance.tracker.ui.UiState
 import com.attendance.tracker.ui.components.CalendarGridMath
 import com.attendance.tracker.ui.components.DatePickerModal
+import com.attendance.tracker.ui.components.ImportExportSheet
 import com.attendance.tracker.ui.components.QuickSessionSheet
 import com.attendance.tracker.ui.components.QuickSlotDraft
 import com.attendance.tracker.ui.components.SessionTypeBadge
@@ -76,6 +80,7 @@ fun SetupScreen(
     onSetSemester: (LocalDate, LocalDate) -> Unit,
     onUpsertSlot: (String?, String, SessionType, Int, Int, Int, String) -> Unit,
     onDeleteSlot: (String) -> Unit,
+    onImportTimetable: (ImportedTimetable, Boolean) -> Unit,
     onResetAll: () -> Unit
 ) {
     val startDate = parseIsoDateOrNull(state.data.semester?.startIso)
@@ -84,6 +89,7 @@ fun SetupScreen(
     var pickStartDate by remember { mutableStateOf(false) }
     var pickEndDate by remember { mutableStateOf(false) }
     var activeDraft by remember { mutableStateOf<QuickSlotDraft?>(null) }
+    var showImportSheet by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
 
     var isGridView by remember { mutableStateOf(true) }
@@ -115,6 +121,12 @@ fun SetupScreen(
                         label = { Text(if (showWeekend) "7d" else "5d", fontSize = 12.sp) },
                         modifier = Modifier.padding(end = 4.dp)
                     )
+                    IconButton(onClick = { showImportSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.UploadFile,
+                            contentDescription = "Import / Export JSON timetable"
+                        )
+                    }
                     IconButton(onClick = { isGridView = !isGridView }) {
                         Icon(
                             imageVector = if (isGridView) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.CalendarViewWeek,
@@ -175,12 +187,32 @@ fun SetupScreen(
 
             if (isGridView) {
                 if (state.data.slots.isEmpty()) {
-                    Text(
-                        text = "Tap any time slot on the grid below to add a TD or TP (defaults to 1h 30m).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Tap any slot on the grid, or import via AI:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = { showImportSheet = true },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text("AI JSON", fontSize = 12.sp) }
+                        )
+                    }
                 }
 
                 WeeklyCalendarGrid(
@@ -294,6 +326,15 @@ fun SetupScreen(
                 activeDraft = null
             },
             onDismiss = { activeDraft = null }
+        )
+    }
+
+    if (showImportSheet) {
+        ImportExportSheet(
+            semester = state.data.semester,
+            slots = state.data.slots,
+            onImport = onImportTimetable,
+            onDismiss = { showImportSheet = false }
         )
     }
 
