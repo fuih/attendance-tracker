@@ -1,7 +1,6 @@
 package com.attendance.tracker.ui.screens
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,13 +14,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CalendarViewWeek
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,18 +33,13 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,17 +47,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.attendance.tracker.data.SessionType
 import com.attendance.tracker.data.WeeklySlot
 import com.attendance.tracker.data.formatMinutes
 import com.attendance.tracker.data.parseIsoDateOrNull
 import com.attendance.tracker.ui.UiState
+import com.attendance.tracker.ui.components.CalendarGridMath
 import com.attendance.tracker.ui.components.DatePickerModal
+import com.attendance.tracker.ui.components.QuickSessionSheet
+import com.attendance.tracker.ui.components.QuickSlotDraft
 import com.attendance.tracker.ui.components.SessionTypeBadge
-import com.attendance.tracker.ui.components.TimePickerModal
-import com.attendance.tracker.ui.components.formatDisplayDate
+import com.attendance.tracker.ui.components.WeeklyCalendarGrid
+import com.attendance.tracker.ui.components.formatShortDate
+import com.attendance.tracker.ui.components.toDraft
 import com.attendance.tracker.ui.components.weekdayFullName
-import com.attendance.tracker.ui.components.weekdayShortName
 import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,131 +78,150 @@ fun SetupScreen(
 
     var pickStartDate by remember { mutableStateOf(false) }
     var pickEndDate by remember { mutableStateOf(false) }
-    var editingSlot by remember { mutableStateOf<WeeklySlot?>(null) }
-    var showAddSlotDialog by remember { mutableStateOf(false) }
+    var activeDraft by remember { mutableStateOf<QuickSlotDraft?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
 
+    var isGridView by remember { mutableStateOf(true) }
+    var showWeekendToggle by remember { mutableStateOf(false) }
+
+    val hasWeekendSlot = remember(state.data.slots) {
+        state.data.slots.any { it.dayOfWeek == 5 || it.dayOfWeek == 6 }
+    }
+    val showWeekend = showWeekendToggle || hasWeekendSlot
+    val visibleDays = remember(showWeekend) {
+        if (showWeekend) CalendarGridMath.FULL_WEEK_SUN_START else CalendarGridMath.SUN_TO_THU
+    }
+
     val slotsByDay = remember(state.data.slots) {
+        val dayOrder = CalendarGridMath.FULL_WEEK_SUN_START.withIndex().associate { it.value to it.index }
         state.data.slots
-            .sortedWith(compareBy<WeeklySlot> { it.dayOfWeek }.thenBy { it.startMinutes })
+            .sortedWith(compareBy<WeeklySlot> { dayOrder[it.dayOfWeek] ?: it.dayOfWeek }.thenBy { it.startMinutes })
             .groupBy { it.dayOfWeek }
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Semester & Schedule") })
+            TopAppBar(
+                title = { Text("Schedule") },
+                actions = {
+                    FilterChip(
+                        selected = showWeekend,
+                        onClick = { showWeekendToggle = !showWeekendToggle },
+                        label = { Text(if (showWeekend) "7d" else "5d", fontSize = 12.sp) },
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
+                    IconButton(onClick = { isGridView = !isGridView }) {
+                        Icon(
+                            imageVector = if (isGridView) Icons.Outlined.ViewList else Icons.Outlined.CalendarViewWeek,
+                            contentDescription = if (isGridView) "Switch to list view" else "Switch to calendar grid"
+                        )
+                    }
+                    IconButton(onClick = { confirmReset = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteForever,
+                            contentDescription = "Reset all data",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAddSlotDialog = true }) {
+            FloatingActionButton(
+                onClick = {
+                    activeDraft = QuickSlotDraft(
+                        dayOfWeek = 7, // Sunday
+                        startMinutes = 8 * 60 + 30,
+                        endMinutes = 10 * 60 // 1h 30m default
+                    )
+                }
+            ) {
                 Icon(Icons.Outlined.Add, contentDescription = "Add weekly slot")
             }
         }
     ) { innerPadding ->
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(innerPadding)
         ) {
-            item(key = "semester_card") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "Semester Dates",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        OutlinedButton(
-                            onClick = { pickStartDate = true },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Start: ${startDate?.let(::formatDisplayDate) ?: "Tap to choose"}"
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { pickEndDate = true },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "End: ${endDate?.let(::formatDisplayDate) ?: "Tap to choose"}"
-                            )
-                        }
-                    }
-                }
-            }
+            // Compact Semester Date Bar
+            CompactSemesterBar(
+                startDate = startDate,
+                endDate = endDate,
+                onPickStart = { pickStartDate = true },
+                onPickEnd = { pickEndDate = true }
+            )
 
-            item(key = "schedule_header") {
-                Text(
-                    text = "Weekly TD / TP Schedule",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-
-            if (slotsByDay.isEmpty()) {
-                item(key = "empty_slots") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
-                    ) {
-                        Text(
-                            text = "No weekly sessions yet. Tap the + button below to add your TD and TP slots.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                }
-            } else {
-                slotsByDay.forEach { (day, slots) ->
-                    item(key = "day_header_$day") {
-                        Text(
-                            text = weekdayFullName(day),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                    items(slots, key = { it.id }) { slot ->
-                        WeeklySlotCard(
-                            slot = slot,
-                            onEdit = { editingSlot = slot },
-                            onDelete = { onDeleteSlot(slot.id) }
-                        )
-                    }
-                }
-            }
-
-            item(key = "reset_section") {
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = { confirmReset = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
+            if (isGridView) {
+                if (state.data.slots.isEmpty()) {
+                    Text(
+                        text = "Tap any time slot on the grid below to add a TD or TP (defaults to 1h 30m).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
+                }
+
+                WeeklyCalendarGrid(
+                    slots = state.data.slots,
+                    days = visibleDays,
+                    onEmptySlotTap = { day, snappedStart ->
+                        activeDraft = QuickSlotDraft(
+                            dayOfWeek = day,
+                            startMinutes = snappedStart,
+                            endMinutes = (snappedStart + 90).coerceAtMost(23 * 60 + 59)
+                        )
+                    },
+                    onSlotClick = { slot ->
+                        activeDraft = slot.toDraft()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Outlined.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Reset all data")
+                    if (slotsByDay.isEmpty()) {
+                        item(key = "empty_slots") {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                )
+                            ) {
+                                Text(
+                                    text = "No weekly sessions yet. Tap + or switch to the calendar grid to tap any time slot.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        slotsByDay.forEach { (day, slots) ->
+                            item(key = "day_header_$day") {
+                                Text(
+                                    text = weekdayFullName(day),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            items(slots, key = { it.id }) { slot ->
+                                WeeklySlotCard(
+                                    slot = slot,
+                                    onEdit = { activeDraft = slot.toDraft() },
+                                    onDelete = { onDeleteSlot(slot.id) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -231,28 +249,31 @@ fun SetupScreen(
         )
     }
 
-    if (showAddSlotDialog) {
-        SlotEditorDialog(
-            initial = null,
+    if (activeDraft != null) {
+        QuickSessionSheet(
+            draft = activeDraft!!,
             existingModules = state.existingModules,
-            onSave = { module, type, day, startMin, endMin, room ->
-                onUpsertSlot(null, module, type, day, startMin, endMin, room)
-                showAddSlotDialog = false
+            showWeekend = showWeekend,
+            onSave = { id, module, type, day, startMin, endMin, room ->
+                onUpsertSlot(id, module, type, day, startMin, endMin, room)
+                activeDraft = null
             },
-            onDismiss = { showAddSlotDialog = false }
-        )
-    }
-
-    if (editingSlot != null) {
-        val slot = editingSlot!!
-        SlotEditorDialog(
-            initial = slot,
-            existingModules = state.existingModules,
-            onSave = { module, type, day, startMin, endMin, room ->
-                onUpsertSlot(slot.id, module, type, day, startMin, endMin, room)
-                editingSlot = null
+            onDuplicate = { copyDraft ->
+                // Suggest next day in Sun–Thu cycle for quick duplication
+                val nextDay = when (copyDraft.dayOfWeek) {
+                    7 -> 1
+                    1 -> 2
+                    2 -> 3
+                    3 -> 4
+                    else -> 7
+                }
+                activeDraft = copyDraft.copy(dayOfWeek = nextDay)
             },
-            onDismiss = { editingSlot = null }
+            onDelete = { id ->
+                onDeleteSlot(id)
+                activeDraft = null
+            },
+            onDismiss = { activeDraft = null }
         )
     }
 
@@ -276,6 +297,71 @@ fun SetupScreen(
                 TextButton(onClick = { confirmReset = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun CompactSemesterBar(
+    startDate: LocalDate?,
+    endDate: LocalDate?,
+    onPickStart: () -> Unit,
+    onPickEnd: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.CalendarMonth,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = "Semester",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.weight(1f))
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.clickable(onClick = onPickStart)
+            ) {
+                Text(
+                    text = startDate?.let(::formatShortDate) ?: "Start date",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (startDate != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                )
+            }
+            Text("→", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.clickable(onClick = onPickEnd)
+            ) {
+                Text(
+                    text = endDate?.let(::formatShortDate) ?: "End date",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (endDate != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                )
+            }
+        }
     }
 }
 
@@ -328,139 +414,5 @@ private fun WeeklySlotCard(
                 )
             }
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SlotEditorDialog(
-    initial: WeeklySlot?,
-    existingModules: List<String>,
-    onSave: (String, SessionType, Int, Int, Int, String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var module by remember { mutableStateOf(initial?.module.orEmpty()) }
-    var type by remember { mutableStateOf(initial?.type ?: SessionType.TD) }
-    var dayOfWeek by remember { mutableIntStateOf(initial?.dayOfWeek ?: 1) }
-    var startMinutes by remember { mutableIntStateOf(initial?.startMinutes ?: (8 * 60 + 30)) }
-    var endMinutes by remember { mutableIntStateOf(initial?.endMinutes ?: (10 * 60)) }
-    var room by remember { mutableStateOf(initial?.room.orEmpty()) }
-
-    var pickStart by remember { mutableStateOf(false) }
-    var pickEnd by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Add Weekly Session" else "Edit Weekly Session") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = module,
-                    onValueChange = { module = it },
-                    label = { Text("Module name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (existingModules.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        existingModules.forEach { m ->
-                            FilterChip(
-                                selected = module.equals(m, ignoreCase = true),
-                                onClick = { module = m },
-                                label = { Text(m) }
-                            )
-                        }
-                    }
-                }
-
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SessionType.entries.forEachIndexed { idx, t ->
-                        SegmentedButton(
-                            selected = type == t,
-                            onClick = { type = t },
-                            shape = SegmentedButtonDefaults.itemShape(idx, SessionType.entries.size)
-                        ) {
-                            Text(t.name)
-                        }
-                    }
-                }
-
-                Text(
-                    text = "Day of week",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    (1..7).forEach { day ->
-                        FilterChip(
-                            selected = dayOfWeek == day,
-                            onClick = { dayOfWeek = day },
-                            label = { Text(weekdayShortName(day)) }
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { pickStart = true },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Start ${formatMinutes(startMinutes)}")
-                    }
-                    OutlinedButton(
-                        onClick = { pickEnd = true },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("End ${formatMinutes(endMinutes)}")
-                    }
-                }
-
-                OutlinedTextField(
-                    value = room,
-                    onValueChange = { room = it },
-                    label = { Text("Room (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val fixedEnd = if (endMinutes <= startMinutes) (startMinutes + 90).coerceAtMost(23 * 60 + 59) else endMinutes
-                    onSave(module, type, dayOfWeek, startMinutes, fixedEnd, room)
-                },
-                enabled = module.isNotBlank()
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
-
-    if (pickStart) {
-        TimePickerModal(
-            title = "Start time",
-            initialMinutes = startMinutes,
-            onConfirm = { startMinutes = it },
-            onDismiss = { pickStart = false }
-        )
-    }
-    if (pickEnd) {
-        TimePickerModal(
-            title = "End time",
-            initialMinutes = endMinutes,
-            onConfirm = { endMinutes = it },
-            onDismiss = { pickEnd = false }
-        )
     }
 }

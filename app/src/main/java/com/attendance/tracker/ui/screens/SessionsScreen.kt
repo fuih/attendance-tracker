@@ -63,6 +63,7 @@ import com.attendance.tracker.data.SessionOverride
 import com.attendance.tracker.data.SessionType
 import com.attendance.tracker.data.formatMinutes
 import com.attendance.tracker.ui.UiState
+import com.attendance.tracker.ui.components.DURATION_PRESETS
 import com.attendance.tracker.ui.components.DatePickerModal
 import com.attendance.tracker.ui.components.SessionTypeBadge
 import com.attendance.tracker.ui.components.SmallTagBadge
@@ -639,6 +640,20 @@ private fun EditSingleSessionDialog(
                     }
                 }
 
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val curDur = (endMinutes - startMinutes).coerceAtLeast(15)
+                    DURATION_PRESETS.forEach { (mins, label) ->
+                        FilterChip(
+                            selected = curDur == mins,
+                            onClick = { endMinutes = (startMinutes + mins).coerceAtMost(23 * 60 + 59) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = room,
                     onValueChange = { room = it },
@@ -806,6 +821,20 @@ private fun AddExtraSessionDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("End ${formatMinutes(endMinutes)}")
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val curDur = (endMinutes - startMinutes).coerceAtLeast(15)
+                    DURATION_PRESETS.forEach { (mins, label) ->
+                        FilterChip(
+                            selected = curDur == mins,
+                            onClick = { endMinutes = (startMinutes + mins).coerceAtMost(23 * 60 + 59) },
+                            label = { Text(label) }
+                        )
                     }
                 }
 
