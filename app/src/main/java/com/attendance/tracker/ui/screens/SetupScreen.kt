@@ -16,13 +16,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CalendarViewWeek
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
-import androidx.compose.material.icons.outlined.ViewList
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -68,6 +71,8 @@ import java.time.LocalDate
 @Composable
 fun SetupScreen(
     state: UiState,
+    hasUpdate: Boolean,
+    onCheckForUpdate: () -> Unit,
     onSetSemester: (LocalDate, LocalDate) -> Unit,
     onUpsertSlot: (String?, String, SessionType, Int, Int, Int, String) -> Unit,
     onDeleteSlot: (String) -> Unit,
@@ -112,9 +117,24 @@ fun SetupScreen(
                     )
                     IconButton(onClick = { isGridView = !isGridView }) {
                         Icon(
-                            imageVector = if (isGridView) Icons.Outlined.ViewList else Icons.Outlined.CalendarViewWeek,
+                            imageVector = if (isGridView) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.CalendarViewWeek,
                             contentDescription = if (isGridView) "Switch to list view" else "Switch to calendar grid"
                         )
+                    }
+                    IconButton(onClick = onCheckForUpdate) {
+                        BadgedBox(
+                            badge = {
+                                if (hasUpdate) {
+                                    Badge()
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SystemUpdate,
+                                contentDescription = "Check for updates",
+                                tint = if (hasUpdate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     IconButton(onClick = { confirmReset = true }) {
                         Icon(
